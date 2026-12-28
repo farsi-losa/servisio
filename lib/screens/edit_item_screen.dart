@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
 import '../helpers/database_helper.dart';
+import '../helpers/photo_helper.dart';
 import '../models/maintenance_models.dart';
 
 class EditItemScreen extends StatefulWidget {
@@ -77,6 +78,11 @@ class _EditItemScreenState extends State<EditItemScreen> {
       return;
     }
 
+    // Salin foto baru ke direktori permanen aplikasi (jika ada perubahan).
+    final String? newPhotoPath = await PhotoHelper.savePhoto(
+      _selectedImage?.path,
+    );
+
     final updatedItem = Item(
       id: widget.item.id,
       categoryId: _selectedCategory!.id!,
@@ -93,11 +99,17 @@ class _EditItemScreenState extends State<EditItemScreen> {
           _otherController.text.trim().isNotEmpty
               ? _otherController.text.trim()
               : null,
-      photoPath:
-          _selectedImage != null ? _selectedImage!.path : _existingPhotoPath,
+      photoPath: newPhotoPath ?? _existingPhotoPath,
     );
 
     await DatabaseHelper.instance.updateItem(updatedItem);
+
+    // Hapus foto lama jika diganti dengan foto baru.
+    if (newPhotoPath != null &&
+        _existingPhotoPath != null &&
+        newPhotoPath != _existingPhotoPath) {
+      await PhotoHelper.deleteManagedPhoto(_existingPhotoPath);
+    }
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

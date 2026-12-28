@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
 import '../helpers/database_helper.dart';
+import '../helpers/photo_helper.dart';
 import '../models/maintenance_models.dart';
 
 class AddItemScreen extends StatefulWidget {
@@ -67,6 +68,9 @@ class _AddItemScreenState extends State<AddItemScreen> {
       return;
     }
 
+    // Salin foto ke direktori permanen aplikasi agar tidak hilang.
+    final savedPhotoPath = await PhotoHelper.savePhoto(_selectedImage?.path);
+
     final newItem = Item(
       categoryId: _selectedCategory!.id!,
       name: _nameController.text.trim(),
@@ -82,7 +86,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
           _otherController.text.trim().isNotEmpty
               ? _otherController.text.trim()
               : null,
-      photoPath: _selectedImage?.path,
+      photoPath: savedPhotoPath,
     );
 
     await DatabaseHelper.instance.insertItem(newItem);

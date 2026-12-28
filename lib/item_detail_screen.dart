@@ -25,6 +25,33 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
 
   int _selectedLogIndex = 0;
 
+  /// Menghitung umur barang berdasarkan `createdAt` (format dari SQLite
+  /// `CURRENT_TIMESTAMP`, mis. "2024-05-01 10:20:30").
+  String _calculateAge() {
+    final createdAtRaw = widget.item.createdAt;
+    if (createdAtRaw == null || createdAtRaw.isEmpty) return '-';
+
+    final createdAt = DateTime.tryParse(createdAtRaw.replaceFirst(' ', 'T'));
+    if (createdAt == null) return '-';
+
+    final now = DateTime.now();
+    if (createdAt.isAfter(now)) return '0 Days';
+
+    int months =
+        (now.year - createdAt.year) * 12 + (now.month - createdAt.month);
+    if (now.day < createdAt.day) months--;
+
+    if (months >= 12) {
+      final years = months ~/ 12;
+      return '$years Year${years > 1 ? 's' : ''}';
+    }
+    if (months >= 1) {
+      return '$months Month${months > 1 ? 's' : ''}';
+    }
+    final days = now.difference(createdAt).inDays;
+    return '$days Day${days == 1 ? '' : 's'}';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -249,9 +276,10 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
                         ],
                       ),
                     ),
-                    _buildCircleButton(Icons.phone_outlined),
-                    const SizedBox(width: 12),
-                    _buildCircleButton(Icons.calendar_today_outlined),
+                    _buildCircleButton(
+                      Icons.calendar_today_outlined,
+                      onTap: _showAddTaskDialog,
+                    ),
                   ],
                 ),
               ),
@@ -285,9 +313,9 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
-                                  '3 Years',
-                                  style: TextStyle(
+                                Text(
+                                  _calculateAge(),
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 15,
                                     color: Color(0xFF1D2939),
@@ -328,7 +356,7 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      '$total+',
+                                      '$total',
                                       style: const TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 15,
@@ -572,13 +600,33 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
                                             color: Color(0xFF0097B2),
                                           ),
                                           const SizedBox(width: 8),
-                                          Text(
-                                            logItem.taskName,
-                                            style: const TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.bold,
-                                              color: Color(0xFF0097B2),
+                                          Expanded(
+                                            child: Text(
+                                              logItem.taskName,
+                                              style: const TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF0097B2),
+                                              ),
                                             ),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'Edit riwayat',
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            padding: EdgeInsets.zero,
+                                            constraints:
+                                                const BoxConstraints(),
+                                            icon: const Icon(
+                                              Icons.edit_outlined,
+                                              size: 18,
+                                              color: Color(0xFF344054),
+                                            ),
+                                            onPressed: () =>
+                                                _showEditLogDialog(
+                                                  logItem.log,
+                                                  logItem.taskName,
+                                                ),
                                           ),
                                         ],
                                       ),
@@ -636,6 +684,124 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  // DIALOG EDIT RIWAYAT SERVIS (HISTORICAL LOG)
+  void _showEditLogDialog(ServiceLog log, String taskName) {
+    final costCtrl = TextEditingController(
+      text: log.cost > 0 ? log.cost.toInt().toString() : '0',
+    );
+    final notesCtrl = TextEditingController(text: log.notes ?? '');
+    DateTime selectedDate = DateTime.tryParse(log.serviceDate) ?? DateTime.now();
+
+    showDialog(
+      context: context,
+      builder:
+          (dialogContext) => StatefulBuilder(
+            builder: (dialogContext, setDialogState) {
+              return AlertDialog(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                title: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Edit Riwayat Servis'),
+                    const SizedBox(height: 4),
+                    Text(
+                      taskName,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF0097B2),
+                      ),
+                    ),
+                  ],
+                ),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkWell(
+                        onTap: () async {
+                          final picked = await showDatePicker(
+                            context: dialogContext,
+                            initialDate: selectedDate,
+                            firstDate: DateTime(2000),
+                            lastDate: DateTime(2100),
+                          );
+                          if (picked != null) {
+                            setDialogState(() => selectedDate = picked);
+                          }
+                        },
+                        child: InputDecorator(
+                          decoration: const InputDecoration(
+                            labelText: 'Tanggal Servis',
+                            suffixIcon: Icon(Icons.calendar_today_outlined),
+                          ),
+                          child: Text(
+                            selectedDate.toIso8601String().split('T').first,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: costCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Biaya Servis (Rp)',
+                          prefixIcon: Icon(Icons.payments_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: notesCtrl,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          labelText: 'Catatan Servis',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('Batal'),
+                  ),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0097B2),
+                    ),
+                    onPressed: () async {
+                      final updated = ServiceLog(
+                        id: log.id,
+                        taskId: log.taskId,
+                        serviceDate: selectedDate
+                            .toIso8601String()
+                            .split('T')
+                            .first,
+                        cost: double.tryParse(costCtrl.text.trim()) ?? 0.0,
+                        notes: notesCtrl.text.trim().isNotEmpty
+                            ? notesCtrl.text.trim()
+                            : null,
+                      );
+                      await DatabaseHelper.instance.updateServiceLog(updated);
+                      if (dialogContext.mounted) {
+                        Navigator.pop(dialogContext);
+                      }
+                      _refreshData();
+                    },
+                    child: const Text(
+                      'Simpan',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
     );
   }
 
@@ -724,9 +890,200 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          const Icon(Icons.chevron_right_rounded, color: Color(0xFF344054)),
+          GestureDetector(
+            onTap: () => _showTaskActions(task),
+            behavior: HitTestBehavior.opaque,
+            child: const Padding(
+              padding: EdgeInsets.all(4),
+              child: Icon(
+                Icons.chevron_right_rounded,
+                color: Color(0xFF344054),
+              ),
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  // BOTTOM SHEET AKSI TUGAS MAINTENANCE (EDIT / HAPUS)
+  void _showTaskActions(MaintenanceTask task) {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder:
+          (context) => SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: const Icon(
+                      Icons.edit_outlined,
+                      color: Color(0xFF0F2537),
+                    ),
+                    title: Text(
+                      'Edit Tugas: ${task.taskName}',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _showEditTaskDialog(task);
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: Colors.redAccent,
+                    ),
+                    title: const Text(
+                      'Hapus Tugas',
+                      style: TextStyle(
+                        color: Colors.redAccent,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _confirmDeleteTask(task);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+    );
+  }
+
+  // DIALOG EDIT TUGAS MAINTENANCE
+  void _showEditTaskDialog(MaintenanceTask task) {
+    final nameCtrl = TextEditingController(text: task.taskName);
+    final intervalCtrl = TextEditingController(
+      text: task.intervalMonths.toString(),
+    );
+    DateTime? selectedDate = DateTime.tryParse(task.nextDueDate);
+
+    showDialog(
+      context: context,
+      builder:
+          (context) => StatefulBuilder(
+            builder: (context, setDialogState) {
+              return AlertDialog(
+                title: const Text('Edit Tugas Maintenance'),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nama Tugas',
+                      ),
+                    ),
+                    TextField(
+                      controller: intervalCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Interval (Bulan)',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    InkWell(
+                      onTap: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: selectedDate ?? DateTime.now(),
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime(2100),
+                        );
+                        if (picked != null) {
+                          setDialogState(() => selectedDate = picked);
+                        }
+                      },
+                      child: InputDecorator(
+                        decoration: const InputDecoration(
+                          labelText: 'Jadwal Berikutnya',
+                          suffixIcon: Icon(Icons.calendar_today_outlined),
+                        ),
+                        child: Text(
+                          selectedDate == null
+                              ? 'Pilih tanggal'
+                              : selectedDate!
+                                  .toIso8601String()
+                                  .split('T')
+                                  .first,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Batal'),
+                  ),
+                  ElevatedButton(
+                    onPressed: () async {
+                      if (nameCtrl.text.trim().isEmpty) return;
+                      final updated = MaintenanceTask(
+                        id: task.id,
+                        itemId: task.itemId,
+                        taskName: nameCtrl.text.trim(),
+                        intervalMonths:
+                            int.tryParse(intervalCtrl.text) ??
+                            task.intervalMonths,
+                        nextDueDate:
+                            (selectedDate ?? DateTime.now())
+                                .toIso8601String()
+                                .split('T')
+                                .first,
+                      );
+                      await DatabaseHelper.instance.updateTask(updated);
+                      if (context.mounted) Navigator.pop(context);
+                      _refreshData();
+                    },
+                    child: const Text('Simpan'),
+                  ),
+                ],
+              );
+            },
+          ),
+    );
+  }
+
+  // KONFIRMASI HAPUS TUGAS MAINTENANCE
+  void _confirmDeleteTask(MaintenanceTask task) {
+    showDialog(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: const Text('Hapus Tugas'),
+            content: Text(
+              'Yakin ingin menghapus tugas "${task.taskName}"? Semua riwayat servis tugas ini juga akan dihapus.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Batal'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.redAccent,
+                ),
+                onPressed: () async {
+                  await DatabaseHelper.instance.deleteTask(task.id!);
+                  if (context.mounted) Navigator.pop(context);
+                  _refreshData();
+                },
+                child: const Text(
+                  'Hapus',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+            ],
+          ),
     );
   }
 
@@ -775,53 +1132,82 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
   void _showAddTaskDialog() {
     final nameCtrl = TextEditingController();
     final intervalCtrl = TextEditingController(text: '3');
+    DateTime selectedDate = DateTime.now();
 
     showDialog(
       context: context,
       builder:
-          (context) => AlertDialog(
-            title: const Text('Tambah Tugas Maintenance'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nama Tugas (cth: Cuci AC)',
-                  ),
+          (context) => StatefulBuilder(
+            builder: (context, setDialogState) {
+              return AlertDialog(
+                title: const Text('Tambah Tugas Maintenance'),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nama Tugas (cth: Cuci AC)',
+                      ),
+                    ),
+                    TextField(
+                      controller: intervalCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Interval (Bulan)',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    InkWell(
+                      onTap: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: selectedDate,
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime(2100),
+                        );
+                        if (picked != null) {
+                          setDialogState(() => selectedDate = picked);
+                        }
+                      },
+                      child: InputDecorator(
+                        decoration: const InputDecoration(
+                          labelText: 'Jadwal Berikutnya',
+                          suffixIcon: Icon(Icons.calendar_today_outlined),
+                        ),
+                        child: Text(
+                          selectedDate.toIso8601String().split('T').first,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                TextField(
-                  controller: intervalCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Interval (Bulan)',
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Batal'),
                   ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Batal'),
-              ),
-              ElevatedButton(
-                onPressed: () async {
-                  if (nameCtrl.text.isNotEmpty) {
-                    final newTask = MaintenanceTask(
-                      itemId: widget.item.id!,
-                      taskName: nameCtrl.text,
-                      intervalMonths: int.tryParse(intervalCtrl.text) ?? 3,
-                      nextDueDate:
-                          DateTime.now().toIso8601String().split('T')[0],
-                    );
-                    await DatabaseHelper.instance.insertTask(newTask);
-                    Navigator.pop(context);
-                    _refreshData();
-                  }
-                },
-                child: const Text('Simpan'),
-              ),
-            ],
+                  ElevatedButton(
+                    onPressed: () async {
+                      if (nameCtrl.text.isNotEmpty) {
+                        final newTask = MaintenanceTask(
+                          itemId: widget.item.id!,
+                          taskName: nameCtrl.text,
+                          intervalMonths:
+                              int.tryParse(intervalCtrl.text) ?? 3,
+                          nextDueDate:
+                              selectedDate.toIso8601String().split('T').first,
+                        );
+                        await DatabaseHelper.instance.insertTask(newTask);
+                        if (context.mounted) Navigator.pop(context);
+                        _refreshData();
+                      }
+                    },
+                    child: const Text('Simpan'),
+                  ),
+                ],
+              );
+            },
           ),
     );
   }

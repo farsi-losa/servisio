@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import '../models/maintenance_models.dart';
+import 'date_helper.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -16,8 +17,23 @@ class DatabaseHelper {
 
   Future _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
-      await db.execute("ALTER TABLE items ADD COLUMN brand TEXT;");
-      await db.execute("ALTER TABLE items ADD COLUMN other TEXT;");
+      await _addColumnIfMissing(db, 'items', 'brand', 'TEXT');
+      await _addColumnIfMissing(db, 'items', 'other', 'TEXT');
+    }
+  }
+
+  /// Menambahkan kolom hanya jika belum ada, agar migrasi aman dijalankan
+  /// pada database yang tabel items-nya sudah memiliki kolom tersebut.
+  Future<void> _addColumnIfMissing(
+    Database db,
+    String table,
+    String column,
+    String type,
+  ) async {
+    final columns = await db.rawQuery('PRAGMA table_info($table)');
+    final exists = columns.any((col) => col['name'] == column);
+    if (!exists) {
+      await db.execute('ALTER TABLE $table ADD COLUMN $column $type;');
     }
   }
 
@@ -27,7 +43,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
       onConfigure: (db) async {
@@ -103,6 +119,19 @@ class DatabaseHelper {
     return await db.insert('categories', category.toMap());
   }
 
+  /// Cek apakah nama kategori sudah dipakai (opsional: abaikan [excludeId]
+  /// untuk keperluan edit).
+  Future<bool> isCategoryNameTaken(String name, {int? excludeId}) async {
+    final db = await instance.database;
+    final result = await db.query(
+      'categories',
+      columns: ['id'],
+      where: excludeId == null ? 'name = ?' : 'name = ? AND id != ?',
+      whereArgs: excludeId == null ? [name] : [name, excludeId],
+    );
+    return result.isNotEmpty;
+  }
+
   Future<List<Category>> getCategories() async {
     final db = await instance.database;
     final result = await db.query('categories', orderBy: 'name ASC');
@@ -127,6 +156,19 @@ class DatabaseHelper {
       [categoryId],
     );
     return Sqflite.firstIntValue(result) ?? 0;
+  }
+
+  /// Mengambil jumlah barang per kategori dalam satu query (GROUP BY).
+  /// Mengembalikan map `categoryId -> jumlah item`.
+  Future<Map<int, int>> getCategoryItemCounts() async {
+    final db = await instance.database;
+    final result = await db.rawQuery(
+      'SELECT category_id, COUNT(*) AS total FROM items GROUP BY category_id',
+    );
+    return {
+      for (final row in result)
+        row['category_id'] as int: row['total'] as int,
+    };
   }
 
   Future<int> deleteCategory(int id) async {
@@ -300,10 +342,9 @@ class DatabaseHelper {
 
     // 2. Hitung tanggal next_due_date berikutnya berdasarkan interval bulan
     DateTime currentDueDate = DateTime.parse(serviceDate);
-    DateTime newDueDate = DateTime(
-      currentDueDate.year,
-      currentDueDate.month + task.intervalMonths,
-      currentDueDate.day,
+    DateTime newDueDate = addMonthsClamped(
+      currentDueDate,
+      task.intervalMonths,
     );
     String formattedNextDueDate = newDueDate.toIso8601String().split('T')[0];
 
@@ -326,5 +367,30 @@ class DatabaseHelper {
       orderBy: 'service_date DESC',
     );
     return result.map((map) => ServiceLog.fromMap(map)).toList();
+  }
+
+  /// Memperbarui satu baris histori servis (tanggal, biaya, catatan).
+  Future<int> updateServiceLog(ServiceLog log) async {
+    final db = await instance.database;
+    return await db.update(
+      'service_logs',
+      {
+        'service_date': log.serviceDate,
+        'cost': log.cost,
+        'notes': log.notes,
+      },
+      where: 'id = ?',
+      whereArgs: [log.id],
+    );
+  }
+
+  /// Menghapus satu baris histori servis.
+  Future<int> deleteServiceLog(int logId) async {
+    final db = await instance.database;
+    return await db.delete(
+      'service_logs',
+      where: 'id = ?',
+      whereArgs: [logId],
+    );
   }
 }

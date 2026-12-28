@@ -3,6 +3,7 @@ import 'package:servisio/add_item_screen.dart';
 import 'package:servisio/item_detail_screen.dart';
 import 'dart:io';
 import '../helpers/database_helper.dart';
+import '../helpers/photo_helper.dart';
 import '../models/maintenance_models.dart';
 
 class AllItemsScreen extends StatefulWidget {
@@ -91,6 +92,7 @@ class _AllItemsScreenState extends State<AllItemsScreen> {
               ),
               onPressed: () async {
                 await DatabaseHelper.instance.deleteItem(item.id!);
+                await PhotoHelper.deleteManagedPhoto(item.photoPath);
                 if (!mounted) return;
                 Navigator.pop(context);
                 ScaffoldMessenger.of(context).showSnackBar(

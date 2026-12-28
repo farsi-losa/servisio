@@ -23,6 +23,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   late Future<List<Category>> _categoriesFuture;
   late Future<List<Item>> _itemsFuture;
+  late Future<Map<int, int>> _categoryCountsFuture;
 
   Future<void> _navigateToAddItem() async {
     // Melakukan navigasi ke AddItemScreen dan menunggu respon (result)
@@ -47,6 +48,8 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _categoriesFuture = DatabaseHelper.instance.getCategories();
       _itemsFuture = DatabaseHelper.instance.getAllItems();
+      _categoryCountsFuture =
+          DatabaseHelper.instance.getCategoryItemCounts();
     });
   }
 
@@ -83,15 +86,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF1D2939),
                       ),
-                    ),
-                    const Spacer(),
-                    _buildIconButton(Icons.notifications_none_rounded),
-                    const SizedBox(width: 10),
-                    const CircleAvatar(
-                      radius: 20,
-                      backgroundImage: AssetImage(
-                        'assets/images/profile.png',
-                      ), // Ganti dengan asset profil Anda
                     ),
                   ],
                 ),
@@ -182,13 +176,16 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     TextButton(
-                      onPressed: () {
-                        Navigator.push(
+                      onPressed: () async {
+                        await Navigator.push(
                           context,
                           MaterialPageRoute(
                             builder: (context) => const AllItemsScreen(),
                           ),
                         );
+                        // Refresh data Home saat kembali dari halaman Semua Barang
+                        // (mis. setelah menghapus barang).
+                        _refreshData();
                       },
                       child: const Text(
                         'Lihat Semua',
@@ -277,19 +274,29 @@ class _HomeScreenState extends State<HomeScreen> {
                         }
 
                         final categories = snapshot.data!;
-                        return GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 2,
-                                crossAxisSpacing: 12,
-                                mainAxisSpacing: 12,
-                                childAspectRatio: 1.1,
-                              ),
-                          itemCount: categories.length,
-                          itemBuilder: (context, index) {
-                            return _buildCategoryCard(categories[index]);
+                        return FutureBuilder<Map<int, int>>(
+                          future: _categoryCountsFuture,
+                          builder: (context, countSnapshot) {
+                            final counts = countSnapshot.data ?? const {};
+                            return GridView.builder(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 2,
+                                    crossAxisSpacing: 12,
+                                    mainAxisSpacing: 12,
+                                    childAspectRatio: 1.1,
+                                  ),
+                              itemCount: categories.length,
+                              itemBuilder: (context, index) {
+                                final category = categories[index];
+                                return _buildCategoryCard(
+                                  category,
+                                  itemCount: counts[category.id] ?? 0,
+                                );
+                              },
+                            );
                           },
                         );
                       },
@@ -452,7 +459,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // Card Kategori Bawah (Grid)
-  Widget _buildCategoryCard(Category category) {
+  Widget _buildCategoryCard(Category category, {required int itemCount}) {
     return GestureDetector(
       onTap: () {
         // NAVIGASI KE CATEGORY DETAIL
@@ -461,7 +468,7 @@ class _HomeScreenState extends State<HomeScreen> {
           MaterialPageRoute(
             builder: (context) => CategoryDetailScreen(category: category),
           ),
-        );
+        ).then((_) => _refreshData());
       },
       child: Container(
         padding: const EdgeInsets.all(16),
@@ -487,34 +494,25 @@ class _HomeScreenState extends State<HomeScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                // Mengambil jumlah barang berdasar category ID dari SQLite
-                FutureBuilder<List<Item>>(
-                  future: DatabaseHelper.instance.getItemsByCategory(
-                    category.id!,
-                  ),
-                  builder: (context, snapshot) {
-                    int itemCount =
-                        snapshot.hasData ? snapshot.data!.length : 0;
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '$itemCount',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                        Text(
-                          'items',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.grey[500],
-                          ),
-                        ),
-                      ],
-                    );
-                  },
+                // Jumlah barang dari query GROUP BY (satu kali query)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$itemCount',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                    Text(
+                      'items',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.grey[500],
+                      ),
+                    ),
+                  ],
                 ),
                 Container(
                   padding: const EdgeInsets.all(10),
@@ -539,35 +537,63 @@ class _HomeScreenState extends State<HomeScreen> {
   // DIALOG TAMBAH KATEGORI BARU
   void _showAddCategoryDialog() {
     final controller = TextEditingController();
+    String? errorText;
+
     showDialog(
       context: context,
       builder:
-          (context) => AlertDialog(
-            title: const Text('Tambah Kategori Baru'),
-            content: TextField(
-              controller: controller,
-              decoration: const InputDecoration(
-                hintText: 'Nama Kategori (Cth: Taman)',
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Batal'),
-              ),
-              ElevatedButton(
-                onPressed: () async {
-                  if (controller.text.isNotEmpty) {
-                    await DatabaseHelper.instance.insertCategory(
-                      Category(name: controller.text),
-                    );
-                    Navigator.pop(context);
-                    _refreshData(); // Refresh tampilan UI
-                  }
-                },
-                child: const Text('Simpan'),
-              ),
-            ],
+          (dialogContext) => StatefulBuilder(
+            builder: (dialogContext, setDialogState) {
+              return AlertDialog(
+                title: const Text('Tambah Kategori Baru'),
+                content: TextField(
+                  controller: controller,
+                  decoration: InputDecoration(
+                    hintText: 'Nama Kategori (Cth: Taman)',
+                    errorText: errorText,
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('Batal'),
+                  ),
+                  ElevatedButton(
+                    onPressed: () async {
+                      final name = controller.text.trim();
+                      if (name.isEmpty) {
+                        setDialogState(
+                          () => errorText = 'Nama kategori wajib diisi',
+                        );
+                        return;
+                      }
+
+                      try {
+                        if (await DatabaseHelper.instance
+                            .isCategoryNameTaken(name)) {
+                          setDialogState(
+                            () => errorText = 'Kategori "$name" sudah ada',
+                          );
+                          return;
+                        }
+                        await DatabaseHelper.instance.insertCategory(
+                          Category(name: name),
+                        );
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext);
+                        }
+                        _refreshData(); // Refresh tampilan UI
+                      } catch (_) {
+                        setDialogState(
+                          () => errorText = 'Gagal menyimpan kategori',
+                        );
+                      }
+                    },
+                    child: const Text('Simpan'),
+                  ),
+                ],
+              );
+            },
           ),
     );
   }

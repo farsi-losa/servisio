@@ -27,92 +27,124 @@ class _ManageCategoryScreenState extends State<ManageCategoryScreen> {
   // Dialog / Bottom Sheet untuk Tambah / Edit Kategori
   void _showCategoryForm({Category? category}) {
     final nameController = TextEditingController(text: category?.name ?? '');
+    String? errorText;
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) {
-        return Container(
-          padding: EdgeInsets.only(
-            top: 24,
-            left: 24,
-            right: 24,
-            bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-          ),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                category == null ? 'Tambah Kategori' : 'Edit Kategori',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF1D2939),
-                ),
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Container(
+              padding: EdgeInsets.only(
+                top: 24,
+                left: 24,
+                right: 24,
+                bottom: MediaQuery.of(context).viewInsets.bottom + 24,
               ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: nameController,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: 'Nama Kategori',
-                  hintText: 'Contoh: Elektronik, Kendaraan',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  filled: true,
-                  fillColor: const Color(0xFFF9FAFB),
-                ),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
               ),
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0F2537),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                  onPressed: () async {
-                    final name = nameController.text.trim();
-                    if (name.isEmpty) return;
-
-                    if (category == null) {
-                      // Tambah Kategori Baru
-                      await DatabaseHelper.instance.insertCategory(
-                        Category(name: name),
-                      );
-                    } else {
-                      // Update Kategori
-                      await DatabaseHelper.instance.updateCategory(
-                        Category(id: category.id, name: name),
-                      );
-                    }
-
-                    if (!mounted) return;
-                    Navigator.pop(context);
-                    _refreshCategories();
-                  },
-                  child: Text(
-                    category == null ? 'Simpan Kategori' : 'Perbarui Kategori',
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    category == null ? 'Tambah Kategori' : 'Edit Kategori',
                     style: const TextStyle(
-                      fontSize: 16,
+                      fontSize: 20,
                       fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                      color: Color(0xFF1D2939),
                     ),
                   ),
-                ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: nameController,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: 'Nama Kategori',
+                      hintText: 'Contoh: Elektronik, Kendaraan',
+                      errorText: errorText,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      filled: true,
+                      fillColor: const Color(0xFFF9FAFB),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0F2537),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      onPressed: () async {
+                        final name = nameController.text.trim();
+                        if (name.isEmpty) {
+                          setSheetState(
+                            () => errorText = 'Nama kategori wajib diisi',
+                          );
+                          return;
+                        }
+
+                        try {
+                          final isTaken = await DatabaseHelper.instance
+                              .isCategoryNameTaken(
+                                name,
+                                excludeId: category?.id,
+                              );
+                          if (isTaken) {
+                            setSheetState(
+                              () => errorText =
+                                  'Kategori "$name" sudah ada',
+                            );
+                            return;
+                          }
+
+                          if (category == null) {
+                            // Tambah Kategori Baru
+                            await DatabaseHelper.instance.insertCategory(
+                              Category(name: name),
+                            );
+                          } else {
+                            // Update Kategori
+                            await DatabaseHelper.instance.updateCategory(
+                              Category(id: category.id, name: name),
+                            );
+                          }
+
+                          if (!mounted) return;
+                          Navigator.pop(context);
+                          _refreshCategories();
+                        } catch (_) {
+                          setSheetState(
+                            () => errorText = 'Gagal menyimpan kategori',
+                          );
+                        }
+                      },
+                      child: Text(
+                        category == null
+                            ? 'Simpan Kategori'
+                            : 'Perbarui Kategori',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
