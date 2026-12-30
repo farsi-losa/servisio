@@ -28,6 +28,21 @@ subprojects {
         }
     }
 }
+// AGP 9.3.1's lint crashes on some plugin sources (CommentDetector bug),
+// so disable release lint checks for all Android subprojects.
+subprojects {
+    afterEvaluate {
+        val androidExt = extensions.findByName("android") ?: return@afterEvaluate
+        try {
+            val lint = androidExt.javaClass.getMethod("getLint").invoke(androidExt)
+            lint.javaClass.getMethod("setCheckReleaseBuilds", Boolean::class.java)
+                .invoke(lint, false)
+            lint.javaClass.getMethod("setAbortOnError", Boolean::class.java)
+                .invoke(lint, false)
+        } catch (_: Exception) {
+        }
+    }
+}
 subprojects {
     project.evaluationDependsOn(":app")
 }
